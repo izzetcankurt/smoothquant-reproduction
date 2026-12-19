@@ -70,8 +70,8 @@ fig = plt.figure(figsize=(16, 9))
 panels = [(x0, "Activation (original)"), (w0, "Weight (original)"), (x1, "Activation (SmoothQuant)"), (w1, "Weight (SmoothQuant)")]
 for k, (t, title) in enumerate(panels):
     ax = fig.add_subplot(2, 2, k + 1, projection="3d")
-    step = 4 if t.size(1) > 1024 else 1  # thin channels for rendering
-    t = t[:, ::step]
+    step = 4 if t.size(1) > 1024 else 1  # max-pool groups of channels for rendering (keeps outliers visible)
+    t = t.view(t.size(0), -1, step).amax(-1)
     T, C = torch.meshgrid(torch.arange(t.size(0)), torch.arange(t.size(1)) * step, indexing="ij")
     ax.plot_surface(C.numpy(), T.numpy(), t.numpy(), cmap="coolwarm", linewidth=0, antialiased=False, rstride=4, cstride=4)
     ax.set_title(title); ax.set_xlabel("channel"); ax.set_ylabel("token" if "Act" in title else "out row"); ax.set_zlabel("|value|")
