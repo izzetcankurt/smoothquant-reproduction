@@ -1,0 +1,13 @@
+{"model": "facebook/opt-125m", "config": "fp16", "lambada_acc": 0.605, "wiki_ppl": 27.656}
+{"model": "facebook/opt-125m", "config": "naive", "lambada_acc": 0.601, "wiki_ppl": 30.519}
+{"model": "facebook/opt-125m", "config": "sq", "alpha": 0.5, "scales": "ours(pile-val,512x512)", "lambada_acc": 0.611, "wiki_ppl": 29.466}
+{"model": "facebook/opt-350m", "config": "fp16", "lambada_acc": 0.639, "wiki_ppl": 22.002}
+{"model": "facebook/opt-350m", "config": "naive", "lambada_acc": 0.606, "wiki_ppl": 26.088}
+{"model": "facebook/opt-350m", "config": "sq", "alpha": 0.5, "scales": "ours(pile-val,512x512)", "lambada_acc": 0.0, "wiki_ppl": 24191.939}
+{"model": "facebook/opt-1.3b", "config": "fp16", "lambada_acc": 0.721, "wiki_ppl": 14.624}
+{"model": "facebook/opt-1.3b", "config": "naive", "lambada_acc": 0.699, "wiki_ppl": 15.842}
+{"model": "facebook/opt-1.3b", "config": "sq", "alpha": 0.5, "scales": "authors", "lambada_acc": 0.704, "wiki_ppl": 15.017}
+{"model": "facebook/opt-2.7b", "config": "fp16", "lambada_acc": 0.759, "wiki_ppl": 12.471}
+{"model": "facebook/opt-2.7b", "config": "naive", "lambada_acc": 0.744, "wiki_ppl": 13.561}
+{"model": "facebook/opt-2.7b", "config": "sq", "alpha": 0.5, "scales": "authors", "lambada_acc": 0.753, "wiki_ppl": 12.526}
+{"model": "facebook/opt-6.7b", "config": "fp16", "lambada_acc": 0.798, "wiki_ppl": 10.86}
