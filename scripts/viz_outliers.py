@@ -73,7 +73,7 @@ for k, (t, title) in enumerate(panels):
     step = 4 if t.size(1) > 1024 else 1  # max-pool groups of channels for rendering (keeps outliers visible)
     t = t.view(t.size(0), -1, step).amax(-1)
     T, C = torch.meshgrid(torch.arange(t.size(0)), torch.arange(t.size(1)) * step, indexing="ij")
-    ax.plot_surface(C.numpy(), T.numpy(), t.numpy(), cmap="coolwarm", linewidth=0, antialiased=False, rstride=4, cstride=4)
+    ax.plot_surface(C.numpy(), T.numpy(), t.numpy(), cmap="coolwarm", linewidth=0, antialiased=False, rcount=t.size(0), ccount=t.size(1))
     ax.set_title(title); ax.set_xlabel("channel"); ax.set_ylabel("token" if "Act" in title else "out row"); ax.set_zlabel("|value|")
 fig.suptitle(f"{args.model} layer {args.layer} k_proj input, alpha={args.alpha}")
 fig.tight_layout(); fig.savefig(f"{args.outdir}/outliers3d_{tag}.png", dpi=130)
