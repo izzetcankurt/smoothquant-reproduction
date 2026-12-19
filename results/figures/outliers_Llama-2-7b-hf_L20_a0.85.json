@@ -1,0 +1,3 @@
+{"model": "meta-llama/Llama-2-7b-hf", "layer": 20, "alpha": 0.85, "tokens": 247,
+ "before": {"act_max": 13.0546875, "act_channel_max_over_median": 10.921568870544434, "w_max": 0.328125, "w_channel_max_over_median": 3.169811248779297, "act_int8_mse": 0.0008738557226024568, "w_int8_mse": 5.560477234212158e-07},
+ "after": {"act_max": 1.330078125, "act_channel_max_over_median": 2.6850664615631104, "w_max": 3.716796875, "w_channel_max_over_median": 14.852683067321777, "act_int8_mse": 9.130949365498964e-06, "w_int8_mse": 7.1352107624989e-05}}

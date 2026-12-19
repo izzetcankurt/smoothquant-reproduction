@@ -1,0 +1,3 @@
+{"model": "facebook/opt-6.7b", "layer": 20, "alpha": 0.5, "tokens": 234,
+ "before": {"act_max": 61.65625, "act_channel_max_over_median": 27.86231231689453, "w_max": 0.1597900390625, "w_channel_max_over_median": 2.4582159519195557, "act_int8_mse": 0.01949239708483219, "w_int8_mse": 1.3260384434943262e-07},
+ "after": {"act_max": 2.28125, "act_channel_max_over_median": 7.300000190734863, "w_max": 2.251953125, "w_channel_max_over_median": 4.826792240142822, "act_int8_mse": 2.6819747290574014e-05, "w_int8_mse": 2.6233014068566263e-05}}
