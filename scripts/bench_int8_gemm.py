@@ -6,6 +6,10 @@ For each (M tokens, K in, N out) shape from OPT-6.7B / OPT-13B / Llama-2-7B
 linear layers we time:
   fp16   : X_fp16 @ W_fp16^T                          (cuBLAS FP16 tensor cores)
   int8   : torch._int_mm(X_int8, W_int8^T) -> int32   (cuBLAS INT8 tensor cores)
+           W stored (N, K) row-major and passed as W.t()  ("TN" layout, the
+           layout cuBLASLt's fast IMMA kernels expect, like nn.Linear weights)
+  int8_nn: same GEMM but W^T materialized (K, N) row-major ("NN" layout);
+           kept to show how much the operand layout matters
   int8+dq: int8 GEMM + per-token x per-channel dequant to fp16 (what a real
            W8A8Linear must do; quantizing X adds more on top, reported too)
 Reports median latency, TFLOP/s / TOP/s and speedup.  Weight memory: 2x less.
@@ -39,7 +43,9 @@ dev = "cuda"; gpu = torch.cuda.get_device_name(0)
 with open(args.out, "a") as f:
     for name, (K, N) in SHAPES.items():
         w16 = torch.randn(N, K, device=dev, dtype=torch.float16)
-        w8t = torch.randint(-127, 128, (K, N), device=dev, dtype=torch.int8)  # pre-transposed, contiguous
+        w8 = torch.randint(-127, 128, (N, K), device=dev, dtype=torch.int8)  # nn.Linear layout (out, in)
+        w8t = w8.t()                    # (K, N) view, column-major -> TN GEMM
+        w8nn = w8.t().contiguous()      # (K, N) row-major          -> NN GEMM
         ws = torch.rand(1, N, device=dev, dtype=torch.float16)
         for M in MS:
             x16 = torch.randn(M, K, device=dev, dtype=torch.float16)
@@ -47,6 +53,7 @@ with open(args.out, "a") as f:
             xs = torch.rand(M, 1, device=dev, dtype=torch.float16)
             t16 = bench(lambda: x16 @ w16.t())
             t8 = bench(lambda: torch._int_mm(x8, w8t))
+            t8nn = bench(lambda: torch._int_mm(x8, w8nn))
             t8dq = bench(lambda: (torch._int_mm(x8, w8t).to(torch.float16) * xs * ws))
 
             def full():  # dynamic per-token quant of X + int8 gemm + dequant
@@ -55,8 +62,8 @@ with open(args.out, "a") as f:
                 return torch._int_mm(q, w8t).to(torch.float16) * s * ws
             tfull = bench(full)
             flop = 2 * M * K * N
-            rec = dict(gpu=gpu, layer=name, M=M, K=K, N=N, fp16_ms=round(t16, 4), int8_ms=round(t8, 4),
+            rec = dict(gpu=gpu, layer=name, M=M, K=K, N=N, fp16_ms=round(t16, 4), int8_ms=round(t8, 4), int8_nn_ms=round(t8nn, 4),
                        int8_dq_ms=round(t8dq, 4), int8_full_ms=round(tfull, 4),
                        fp16_tflops=round(flop / t16 / 1e9, 1), int8_tops=round(flop / t8 / 1e9, 1),
-                       speedup_gemm=round(t16 / t8, 2), speedup_dq=round(t16 / t8dq, 2), speedup_full=round(t16 / tfull, 2))
+                       speedup_gemm=round(t16 / t8, 2), speedup_gemm_nn=round(t16 / t8nn, 2), speedup_dq=round(t16 / t8dq, 2), speedup_full=round(t16 / tfull, 2))
             print(json.dumps(rec), flush=True); f.write(json.dumps(rec) + "\n")
