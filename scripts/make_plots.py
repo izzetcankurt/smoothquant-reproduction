@@ -13,8 +13,8 @@ STYLE = {"fp16": ("FP16", "#444444", "o"), "naive": ("naive W8A8", "#d62728", "s
 
 # ---- OPT scaling ---------------------------------------------------------
 rows = load("opt_scaling.jsonl")
-sizes = ["125m", "350m", "1.3b", "2.7b", "6.7b"]
-params = {"125m": .125, "350m": .35, "1.3b": 1.3, "2.7b": 2.7, "6.7b": 6.7}
+sizes = ["125m", "350m", "1.3b", "2.7b", "6.7b", "13b"]
+params = {"125m": .125, "350m": .35, "1.3b": 1.3, "2.7b": 2.7, "6.7b": 6.7, "13b": 13}
 fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
 for cfg, (lab, col, mk) in STYLE.items():
     pts = [(params[s], r) for s in sizes for r in rows if r["model"].endswith(s) and r["config"] == cfg]
@@ -24,11 +24,11 @@ for cfg, (lab, col, mk) in STYLE.items():
     axs[0].plot(xs, [100 * r["lambada_acc"] for _, r in pts], marker=mk, color=col, label=lab)
     axs[1].plot(xs, [r["wiki_ppl"] for _, r in pts], marker=mk, color=col, label=lab)
 for ax, t in zip(axs, ["LAMBADA accuracy (%)  ↑", "WikiText-2 perplexity  ↓"]):
-    ax.set_xscale("log"); ax.set_xticks(list(params.values())); ax.set_xticklabels(["125M", "350M", "1.3B", "2.7B", "6.7B"])
+    ax.set_xscale("log"); ax.set_xticks(list(params.values())); ax.set_xticklabels(["125M", "350M", "1.3B", "2.7B", "6.7B", "13B"])
     ax.set_xlabel("OPT model size"); ax.set_title(t); ax.grid(alpha=.3); ax.minorticks_off()
 axs[1].set_yscale("log"); axs[1].minorticks_off()
-axs[1].set_yticks([10, 15, 20, 30]); axs[1].set_yticklabels(["10", "15", "20", "30"]); axs[0].legend()
-fig.suptitle("OPT family, per-tensor W8A8 (NVIDIA L4) — naive INT8 breaks at 6.7B, SmoothQuant does not")
+axs[1].set_yticks([10, 15, 20, 30, 100, 1000]); axs[1].set_yticklabels(["10", "15", "20", "30", "100", "1000"]); axs[0].legend()
+fig.suptitle("OPT family, per-tensor W8A8 (L4; 13B on A100) — naive INT8 breaks from 6.7B on, SmoothQuant does not")
 fig.tight_layout(); fig.savefig(os.path.join(FIG, "opt_scaling.png"), dpi=150)
 
 # ---- INT8 vs FP16 GEMM -----------------------------------------------------

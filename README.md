@@ -18,9 +18,9 @@ Real INT8 tensor-core GEMMs are ~2× faster than FP16 on the L4. The end-to-end 
 ## 2. Environment
 | | Paper | This reproduction |
 |---|---|---|
-| GPU | A100 80GB (multiple GPUs for 175B / 530B) | 1× NVIDIA L4 24GB (Ada, sm_89), Colab Pro |
+| GPU | A100 80GB (multiple GPUs for 175B / 530B) | 1× NVIDIA L4 24GB (Ada, sm_89), Colab Pro; 1× A100 40GB for the 13B models and Falcon-7B |
 | Software | PyTorch 1.12, CUDA 11.3, transformers 4.36 | PyTorch 2.14, CUDA 13.0, transformers 5.24, Python 3.13 |
-| Models | OPT up to 175B, BLOOM-176B, GLM-130B, MT-NLG 530B, Llama-2, Mistral… | OPT 125M–6.7B, Llama-2-7B, Mistral-7B |
+| Models | OPT up to 175B, BLOOM-176B, GLM-130B, MT-NLG 530B, Llama-2, Mistral… | OPT 125M–13B, Llama-2-7B/13B, Mistral-7B, Falcon-7B |
 
 The differences in versions required some compatibility fixes. They are listed in [`docs/compat_notes.md`](docs/compat_notes.md).
 
@@ -65,6 +65,20 @@ python scripts/make_plots.py
 | Mistral-7B | FP16 (bf16) | **5.253** | 5.253 | 0.000 |
 | | naive W8A8 | 5.323 | – | |
 | | SmoothQuant W8A8, α=0.8 | **5.279** | 5.277 | +0.002 |
+| Llama-2-13B (A100) | FP16 (bf16) | **4.885** | 4.950 (see below) | |
+| | naive W8A8 | 4.950 | – | |
+| | SmoothQuant W8A8, α=0.85 | **4.928** | 4.929 | −0.001 |
+| Falcon-7B (A100) | FP16 (bf16) | **6.590** | 6.590 | 0.000 |
+| | naive W8A8 | 6.642 | – | |
+| | SmoothQuant W8A8, α=0.6 | **6.629** | 6.629 | 0.000 |
+
+All SmoothQuant numbers of paper Table 7 that fit on one GPU are reproduced to within 0.003.
+Llama-2-70B, Falcon-40B and Mixtral-8x7B (>80 GB in FP16) are not run.
+
+**Llama-2-13B FP16.** Our FP16 perplexity is 4.885, not the paper's 4.950. In the paper the SmoothQuant result (4.929) is even *better* than this "FP16" value.
+Our naive W8A8 run gives exactly 4.950, so the paper's (and the authors' README's) FP16 entry for Llama-2-13B most likely contains the naive W8A8 number by mistake.
+An FP16 perplexity of ~4.88 for Llama-2-13B (WikiText-2, 2048 tokens) is also what other quantization papers report.
+With this correction, SmoothQuant costs +0.043 ppl on Llama-2-13B, in line with the other models.
 
 The SmoothQuant rows use the authors' published activation scales, except "our own calibration".
 For that row we regenerated the Llama-2-7B scales ourselves with the paper's calibration setting
@@ -81,12 +95,15 @@ LAMBADA last-token accuracy (first 1000 validation samples, the authors' demo ev
 | OPT-1.3B | 72.1% / 14.62 | 69.9% / 15.84 | 70.4% / 15.02 |
 | OPT-2.7B | 75.9% / 12.47 | 74.4% / 13.56 | 75.3% / 12.53 |
 | **OPT-6.7B** | 79.8% / 10.86 | **40.4% / 26.67** | **79.6% / 10.88** |
+| **OPT-13B** (A100) | 78.7% / 10.13 | **4.7% / 4507** | **78.7% / 10.38** |
+| *OPT-13B, authors' demo notebook* | *78.6%* | *4.8%* | *79.3%* |
 
 ![OPT scaling](results/figures/opt_scaling.png)
 
-Up to 2.7B, naive W8A8 costs only 1–4 points. At 6.7B it collapses, because of the systematic outlier channels that emerge at this scale.
-This is the same trend as paper Fig. 7 and the authors' OPT-13B demo (FP16 78.6%, naive 4.8%, SmoothQuant 79.3%).
-SmoothQuant stays within 0.2 points of FP16 at 6.7B.
+Up to 2.7B, naive W8A8 costs only 1–4 points. At 6.7B it collapses, and at 13B it is near zero, because of the systematic outlier channels that emerge at this scale.
+This is the same trend as paper Fig. 7.
+SmoothQuant stays at the FP16 level at both 6.7B and 13B.
+On OPT-13B we directly reproduce the authors' demo notebook: FP16 78.7% vs 78.6%, naive 4.7% vs 4.8%, SmoothQuant 78.7% vs 79.3%.
 
 ### 4.3 Activation outliers before and after smoothing (paper Fig. 4)
 Input of `k_proj`, layer 20, 234–247 tokens of Pile validation text:
@@ -149,14 +166,16 @@ Right: INT8 quantization error of X and W for layer 20 `k_proj` ([`alpha_mse/`](
   So accuracy is faithful, but it gives no speedup. Speed is measured separately with real INT8 GEMMs (4.5).
 - **No end-to-end latency number.** The authors' real-INT8 path (`torch-int`, CUDA 11.3 / PyTorch 1.12) does not build on today's Colab, and FasterTransformer is deprecated.
   We therefore measure the GEMM level only (4.5). The kernel-level ~2× and the unfused overhead explain why the paper needs fused kernels to reach ~1.5× end to end.
-- **OPT-6.7B instead of OPT-13B/175B.** 13B in FP16 (26 GB) does not fit in the L4's 24 GB. A run of OPT-13B/30B on a Colab A100 was prepared (`scripts/run_a100_batch.sh`, steps 1 and 6), but the A100 runtime was lost before it finished. 6.7B is the smallest size where the outlier collapse appears, so the qualitative result is reproduced.
+- **Up to OPT-13B instead of OPT-175B.** Most runs use an L4 (24 GB). OPT-13B, Llama-2-13B and Falcon-7B were run on a Colab A100-40GB.
+  The 0.6-point gap to the authors' SmoothQuant number on OPT-13B (78.7% vs 79.3%) is within the noise of a 1000-example LAMBADA subset (±1.3% std. error).
 - **Two "naive W8A8" settings in the authors' code.** `ppl_eval.py` uses per-channel weights and per-token activations, a mild setting.
   The OPT demo uses per-tensor for both (paper Table 2 "W8A8"). Only the per-tensor setting shows the collapse reported in the paper.
 - **SmoothQuant-O3 (static per-tensor) is not in the public fake-quant code.** Only O1/O2-style dynamic quantization is reproduced.
 - **OPT-350M** uses *post*-LayerNorm (`do_layer_norm_before=False`). SmoothQuant folds `s` into the LayerNorm that feeds the linear layer,
   which assumes pre-LN, so the transformation is no longer equivalent and the model breaks. The authors publish no scales for OPT-350M.
 - **Hardware and software.** L4 instead of A100, and newer PyTorch / transformers. The remaining perplexity differences (≤0.002) are within bf16 numerical noise.
-- **Scale.** Results for models >7B (OPT-13B…175B, BLOOM, GLM, MT-NLG) and the FasterTransformer speedups need multi-GPU A100 nodes and are not reproduced.
+- **Scale.** Results for models >13B (OPT-30B…175B, BLOOM-176B, GLM-130B, MT-NLG 530B, Llama-2-70B, Falcon-40B, Mixtral) and the FasterTransformer speedups need multi-GPU A100 nodes and are not reproduced.
+- **LLaMA-1 (paper Table 6)** is not run: the original LLaMA weights are no longer officially distributed. Llama-2 (Table 7) is used instead.
 
 ## 6. Repository layout
 ```
