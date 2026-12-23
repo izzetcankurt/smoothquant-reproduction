@@ -122,7 +122,10 @@ Input of `k_proj`, layer 20, 234–247 tokens of Pile validation text:
 
 Smoothing moves the difficulty from X to W. The activation error drops by ~700× (OPT), while the weight error grows, as the method intends.
 With α=0.5 both end up about equally hard (2.7e-5 vs 2.6e-5).
-3D views in the paper's style: [`outliers3d_*.png`](results/figures/).
+3D view in the style of paper Fig. 4 (OPT-6.7B). Channels and rows are max-pooled for rendering, so every outlier stays visible.
+The Llama-2-7B version is [here](results/figures/outliers3d_Llama-2-7b-hf_L20_a0.85.png).
+
+![OPT-6.7B 3D outliers](results/figures/outliers3d_opt-6.7b_L20_a0.5.png)
 
 ### 4.4 Migration strength α (paper Fig. 10)
 OPT-6.7B, per-tensor W8A8, α from 0.3 to 0.9.
