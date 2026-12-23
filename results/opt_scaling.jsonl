@@ -13,3 +13,6 @@
 {"model": "facebook/opt-6.7b", "config": "fp16", "lambada_acc": 0.798, "wiki_ppl": 10.86}
 {"model": "facebook/opt-6.7b", "config": "naive", "alpha": null, "weight_quant": "per_tensor", "act_quant": "per_tensor", "scales": null, "lambada_acc": 0.404, "wiki_ppl": 26.668, "gpu": "NVIDIA L4", "seconds": 227.8}
 {"model": "facebook/opt-6.7b", "config": "sq", "alpha": 0.5, "weight_quant": "per_tensor", "act_quant": "per_tensor", "scales": "authors", "lambada_acc": 0.796, "wiki_ppl": 10.881, "gpu": "NVIDIA L4", "seconds": 228.6}
+{"model": "facebook/opt-13b", "config": "fp16", "alpha": null, "weight_quant": null, "act_quant": null, "scales": null, "lambada_acc": 0.787, "wiki_ppl": 10.127, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 147.5}
+{"model": "facebook/opt-13b", "config": "naive", "alpha": null, "weight_quant": "per_tensor", "act_quant": "per_tensor", "scales": null, "lambada_acc": 0.047, "wiki_ppl": 4506.876, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 231.5}
+{"model": "facebook/opt-13b", "config": "sq", "alpha": 0.5, "weight_quant": "per_tensor", "act_quant": "per_tensor", "scales": "authors", "lambada_acc": 0.787, "wiki_ppl": 10.383, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 234.6}
