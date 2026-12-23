@@ -47,6 +47,8 @@ python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --
 # Fig. 10: alpha sweep (accuracy + X/W quantization error); also in scripts/run_a100_batch.sh (STEPS=23)
 python scripts/run_opt_scaling.py --sizes 6.7b --configs sq --alpha 0.3 --out results/alpha_sweep.jsonl   # repeat per alpha
 python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --alpha 0.3 --outdir results/alpha_mse --no_plot
+# Tables 2-4: SmoothQuant O1 / O2 / O3 (static) on OPT
+python scripts/run_o3.py --sizes 13b,6.7b --levels O1,O2,O3 --out results/o_levels.jsonl
 # Efficiency: INT8 vs FP16 GEMM
 python scripts/bench_int8_gemm.py
 # Summary plots (runs on CPU)
@@ -147,7 +149,30 @@ Right: INT8 quantization error of X and W for layer 20 `k_proj` ([`alpha_mse/`](
   This is consistent with the smaller outliers at 6.7B: even α = 0.3 already reduces the activation error ~370× (1.9e-2 → 5.2e-5).
 - Every α beats naive W8A8 by a wide margin.
 
-### 4.5 INT8 vs FP16 GEMM on the L4 (efficiency)
+### 4.5 Efficiency levels O1 / O2 / O3 (paper Tables 2–4)
+The paper defines three SmoothQuant levels, from most accurate to most efficient. All use per-tensor INT8 weights:
+- **O1:** per-token dynamic activation scales.
+- **O2:** per-tensor dynamic activation scales.
+- **O3:** per-tensor **static** activation scales. These are calibrated once, so no max reduction runs at inference time. All the paper's speed numbers use O3.
+
+The authors' public fake-quant code has only dynamic quantization. We added O3 in `scripts/run_o3.py`.
+The static scales come from the authors' `get_static_decoder_layer_scales` (512 Pile samples × 512 tokens), computed on the smoothed model.
+Values outside the calibrated range are clipped.
+
+LAMBADA accuracy / WikiText-2 perplexity, α = 0.5, A100 ([`o_levels.jsonl`](results/o_levels.jsonl)):
+
+| | FP16 | naive W8A8 | SmoothQuant-O1 | SmoothQuant-O2 | SmoothQuant-O3 |
+|---|---|---|---|---|---|
+| OPT-6.7B | 79.8% / 10.86 | 40.4% / 26.67 | 79.6% / 10.87 | 79.3% / 10.88 | **80.0% / 10.91** |
+| OPT-13B | 78.7% / 10.13 | 4.7% / 4507 | 79.0% / 10.36 | 78.7% / 10.38 | **79.1% / 10.40** |
+| *OPT-175B, paper Table 3* | *74.7% / 10.99* | *0.0% / 93080* | *74.7% / 11.11* | *75.0% / 11.14* | *74.6% / 11.17* |
+
+The paper's pattern is reproduced. All three levels keep LAMBADA accuracy at the FP16 level.
+Perplexity rises slightly and monotonically from O1 to O3 (OPT-13B: 10.36 → 10.38 → 10.40; paper: 11.11 → 11.14 → 11.17), the cost of coarser, static scales.
+The naive W8A8 baseline collapses.
+(The FP16 and naive columns are from 4.2. OPT-13B O2 on the A100 equals the 4.2 SmoothQuant run exactly. For OPT-6.7B, 4.2 was run on the L4 and differs by ≤0.3 points.)
+
+### 4.6 INT8 vs FP16 GEMM on the L4 (efficiency)
 `torch._int_mm` (cuBLAS INT8 tensor cores) vs FP16 `matmul`, on the shapes of real linear layers ([`gemm_bench.jsonl`](results/gemm_bench.jsonl)):
 
 ![GEMM speedup](results/figures/gemm_speedup.png)
@@ -163,14 +188,14 @@ Right: INT8 quantization error of X and W for layer 20 `k_proj` ([`alpha_mse/`](
 
 ## 5. Differences from the paper and their explanation
 - **Fake vs. real quantization.** As in the authors' public accuracy scripts, INT8 is *simulated* (quantize → dequantize in FP16).
-  So accuracy is faithful, but it gives no speedup. Speed is measured separately with real INT8 GEMMs (4.5).
+  So accuracy is faithful, but it gives no speedup. Speed is measured separately with real INT8 GEMMs (4.6).
 - **No end-to-end latency number.** The authors' real-INT8 path (`torch-int`, CUDA 11.3 / PyTorch 1.12) does not build on today's Colab, and FasterTransformer is deprecated.
-  We therefore measure the GEMM level only (4.5). The kernel-level ~2× and the unfused overhead explain why the paper needs fused kernels to reach ~1.5× end to end.
+  We therefore measure the GEMM level only (4.6). The kernel-level ~2× and the unfused overhead explain why the paper needs fused kernels to reach ~1.5× end to end.
 - **Up to OPT-13B instead of OPT-175B.** Most runs use an L4 (24 GB). OPT-13B, Llama-2-13B and Falcon-7B were run on a Colab A100-40GB.
   The 0.6-point gap to the authors' SmoothQuant number on OPT-13B (78.7% vs 79.3%) is within the noise of a 1000-example LAMBADA subset (±1.3% std. error).
 - **Two "naive W8A8" settings in the authors' code.** `ppl_eval.py` uses per-channel weights and per-token activations, a mild setting.
   The OPT demo uses per-tensor for both (paper Table 2 "W8A8"). Only the per-tensor setting shows the collapse reported in the paper.
-- **SmoothQuant-O3 (static per-tensor) is not in the public fake-quant code.** Only O1/O2-style dynamic quantization is reproduced.
+- **SmoothQuant-O3 (static per-tensor) is not in the public fake-quant code.** We implemented it (`scripts/run_o3.py`, 4.5) on top of the authors' calibration and `W8A8Linear`.
 - **OPT-350M** uses *post*-LayerNorm (`do_layer_norm_before=False`). SmoothQuant folds `s` into the LayerNorm that feeds the linear layer,
   which assumes pre-LN, so the transformation is no longer equivalent and the model breaks. The authors publish no scales for OPT-350M.
 - **Hardware and software.** L4 instead of A100, and newer PyTorch / transformers. The remaining perplexity differences (≤0.002) are within bf16 numerical noise.
@@ -188,7 +213,7 @@ notebooks/ Colab setup notebook
 ## 7. Use of AI tools
 In line with the course rules, this project was done with the help of an AI coding assistant (Claude Code, Anthropic).
 - **AI-generated code:** `scripts/run_ppl.py`, `scripts/run_opt_scaling.py` and `scripts/calib_scales.py` (wrappers around the authors' evaluators, quantizers and calibration),
-  `scripts/run_a100_batch.sh`, `scripts/viz_outliers.py`, `scripts/bench_int8_gemm.py`, `scripts/make_plots.py`, `scripts/colab_setup.sh`, and the compatibility fixes in `docs/compat_notes.md`.
+  `scripts/run_o3.py` (SmoothQuant-O3 static quantization), `scripts/run_a100_batch.sh`, `scripts/viz_outliers.py`, `scripts/bench_int8_gemm.py`, `scripts/make_plots.py`, `scripts/colab_setup.sh`, and the compatibility fixes in `docs/compat_notes.md`.
 - **The AI assistant also** helped set up the Colab environment, launched experiment runs on the Colab runtime, and drafted this README.
 - **Authors' code (unchanged):** smoothing (`smooth.py`), fake quantization (`fake_quant.py`), calibration (`calibration.py`), evaluator logic.
 - **My work:** choosing the paper and the experiments, checking the generated code against the paper and the authors' code,

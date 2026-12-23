@@ -1,0 +1,6 @@
+{"model": "facebook/opt-13b", "config": "SmoothQuant-O3", "alpha": 0.5, "lambada_acc": 0.791, "wiki_ppl": 10.395, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 300.8}
+{"model": "facebook/opt-13b", "config": "SmoothQuant-O1", "alpha": 0.5, "lambada_acc": 0.79, "wiki_ppl": 10.362, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 232.9}
+{"model": "facebook/opt-13b", "config": "SmoothQuant-O2", "alpha": 0.5, "lambada_acc": 0.787, "wiki_ppl": 10.383, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 233.4}
+{"model": "facebook/opt-6.7b", "config": "SmoothQuant-O3", "alpha": 0.5, "lambada_acc": 0.8, "wiki_ppl": 10.91, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 233.0}
+{"model": "facebook/opt-6.7b", "config": "SmoothQuant-O1", "alpha": 0.5, "lambada_acc": 0.796, "wiki_ppl": 10.87, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 150.5}
+{"model": "facebook/opt-6.7b", "config": "SmoothQuant-O2", "alpha": 0.5, "lambada_acc": 0.793, "wiki_ppl": 10.883, "gpu": "NVIDIA A100-SXM4-40GB", "seconds": 148.4}
