@@ -25,8 +25,8 @@ fi
 
 if want 3; then
 step "3. alpha sweep, quantization error of X and W (k_proj, layer 20)"
-for a in 0.3 0.4 0.5 0.6 0.7 0.8 0.9; do
-  python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --alpha $a --outdir $R/alpha_mse
+for a in ${MSE_ALPHAS:-0.3 0.4 0.5 0.6 0.7 0.8 0.9}; do
+  python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --alpha $a --outdir $R/alpha_mse --no_plot
 done
 fi
 

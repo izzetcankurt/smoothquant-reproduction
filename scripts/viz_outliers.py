@@ -24,6 +24,7 @@ p.add_argument("--layer", type=int, default=20)
 p.add_argument("--alpha", type=float, default=0.5)
 p.add_argument("--pile", default="/content/smoothquant/dataset/val.jsonl.zst")
 p.add_argument("--outdir", default="/content/work/results/figures")
+p.add_argument("--no_plot", action="store_true", help="only dump the JSON stats")
 args = p.parse_args()
 os.makedirs(args.outdir, exist_ok=True)
 
@@ -66,13 +67,25 @@ print(json.dumps(out, indent=1))
 tag = f"{args.model.split('/')[-1]}_L{args.layer}_a{args.alpha}"
 json.dump(out, open(f"{args.outdir}/outliers_{tag}.json", "w"), indent=1)
 
+if args.no_plot:
+    raise SystemExit
+
+
+def pool(t, rmax=256, cmax=512):
+    """Max-pool rows/channels down to at most rmax x cmax for rendering.
+    Max (not stride) pooling keeps every outlier visible; a full 4096x4096
+    surface would take matplotlib ~20 min to render."""
+    rs, cs = -(-t.size(0) // rmax), -(-t.size(1) // cmax)
+    t = torch.nn.functional.pad(t, (0, (-t.size(1)) % cs, 0, (-t.size(0)) % rs))
+    return t.view(t.size(0) // rs, rs, t.size(1) // cs, cs).amax((1, 3)), rs, cs
+
+
 fig = plt.figure(figsize=(16, 9))
 panels = [(x0, "Activation (original)"), (w0, "Weight (original)"), (x1, "Activation (SmoothQuant)"), (w1, "Weight (SmoothQuant)")]
 for k, (t, title) in enumerate(panels):
     ax = fig.add_subplot(2, 2, k + 1, projection="3d")
-    step = 4 if t.size(1) > 1024 else 1  # max-pool groups of channels for rendering (keeps outliers visible)
-    t = t.view(t.size(0), -1, step).amax(-1)
-    T, C = torch.meshgrid(torch.arange(t.size(0)), torch.arange(t.size(1)) * step, indexing="ij")
+    t, rs, cs = pool(t)
+    T, C = torch.meshgrid(torch.arange(t.size(0)) * rs, torch.arange(t.size(1)) * cs, indexing="ij")
     ax.plot_surface(C.numpy(), T.numpy(), t.numpy(), cmap="coolwarm", linewidth=0, antialiased=False, rcount=t.size(0), ccount=t.size(1))
     ax.set_title(title); ax.set_xlabel("channel"); ax.set_ylabel("token" if "Act" in title else "out row"); ax.set_zlabel("|value|")
 fig.suptitle(f"{args.model} layer {args.layer} k_proj input, alpha={args.alpha}")
