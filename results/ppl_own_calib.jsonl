@@ -1,0 +1,1 @@
+{"model": "meta-llama/Llama-2-7b-hf", "config": "sq", "alpha": 0.85, "weight_quant": "per_channel", "act_quant": "per_token", "ppl": 5.5121, "n_chunks": 166, "seq_len": 2048, "dtype": "bfloat16", "gpu": "NVIDIA L4", "seconds": 188.1, "peak_mem_gb": 15.03, "scales": "ours (calib_scales.py, Pile val 512x512)"}

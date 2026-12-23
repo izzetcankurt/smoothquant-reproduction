@@ -1,5 +1,5 @@
 """Make summary plots from results/*.jsonl (AI-generated). Runs anywhere (CPU).
-python scripts/make_plots.py  ->  results/figures/opt_scaling.png, gemm_speedup.png
+python scripts/make_plots.py  ->  results/figures/opt_scaling.png, gemm_speedup.png, alpha_sweep.png
 """
 import json, os
 import matplotlib
@@ -45,4 +45,24 @@ for ax, L in zip(axs, layers):
 axs[0].set_ylabel("speedup vs FP16 GEMM"); axs[0].legend(fontsize=8)
 fig.suptitle("NVIDIA L4: INT8 tensor-core GEMM vs FP16 (torch._int_mm / cuBLAS)")
 fig.tight_layout(); fig.savefig(os.path.join(FIG, "gemm_speedup.png"), dpi=150)
-print("saved opt_scaling.png, gemm_speedup.png")
+
+# ---- alpha sweep (paper Fig. 10 analogue) ----------------------------------
+ref = {r["config"]: r for r in rows if r["model"].endswith("6.7b")}
+sw = sorted(load("alpha_sweep.jsonl") + [ref["sq"]], key=lambda r: r["alpha"])
+mse = sorted(load("alpha_mse/alpha_mse_opt-6.7b_L20.jsonl"), key=lambda r: r["alpha"])
+fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
+a = [r["alpha"] for r in sw]
+axs[0].plot(a, [100 * r["lambada_acc"] for r in sw], "^-", color=STYLE["sq"][1], label="SmoothQuant W8A8")
+axs[0].axhline(100 * ref["fp16"]["lambada_acc"], color=STYLE["fp16"][1], ls="--", label="FP16")
+axs[0].axhline(100 * ref["naive"]["lambada_acc"], color=STYLE["naive"][1], ls=":", label="naive W8A8 = %.1f%% (below axis)" % (100 * ref["naive"]["lambada_acc"]))
+axs[0].set_ylim(65, 85); axs[0].set_title("OPT-6.7B LAMBADA accuracy (%)  ↑"); axs[0].set_xlabel("migration strength α")
+axs[0].legend(loc="lower left"); axs[0].grid(alpha=.3)
+am = [r["alpha"] for r in mse]
+axs[1].plot(am, [r["after"]["act_int8_mse"] for r in mse], "o-", color="#ff7f0e", label="activation X")
+axs[1].plot(am, [r["after"]["w_int8_mse"] for r in mse], "s-", color="#2ca02c", label="weight W")
+axs[1].axhline(mse[0]["before"]["act_int8_mse"], color="#ff7f0e", ls=":", label="X before smoothing")
+axs[1].set_yscale("log"); axs[1].set_xlabel("migration strength α"); axs[1].legend(); axs[1].grid(alpha=.3)
+axs[1].set_title("per-tensor INT8 quantization MSE (layer 20 k_proj)  ↓")
+fig.suptitle("α moves the quantization difficulty from activations to weights; errors cross at α=0.5 (paper: sweet spot 0.4–0.6, α=0.5 for OPT)")
+fig.tight_layout(); fig.savefig(os.path.join(FIG, "alpha_sweep.png"), dpi=150)
+print("saved opt_scaling.png, gemm_speedup.png, alpha_sweep.png")

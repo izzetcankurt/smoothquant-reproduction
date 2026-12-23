@@ -37,10 +37,16 @@ Then run the experiments (`PYTHONPATH=/content/smoothquant`):
 # Table 7: WikiText-2 perplexity, per-channel W / per-token A
 python scripts/run_ppl.py --model_path meta-llama/Llama-2-7b-hf --act_scales llama-2-7b.pt --alphas 0.85 --out results/ppl_main.jsonl
 python scripts/run_ppl.py --model_path mistralai/Mistral-7B-v0.1 --act_scales Mistral-7B-v0.1.pt --alphas 0.8 --out results/ppl_main.jsonl
+# same, with activation scales calibrated by us instead of the authors' file
+python scripts/calib_scales.py --model_path meta-llama/Llama-2-7b-hf --out /content/work/act_scales/llama-2-7b-ours.pt
+python scripts/run_ppl.py --model_path meta-llama/Llama-2-7b-hf --act_scales /content/work/act_scales/llama-2-7b-ours.pt --configs sq --alphas 0.85 --out results/ppl_own_calib.jsonl
 # Fig. 7: OPT scaling, per-tensor W8A8 (paper's "W8A8" baseline vs SmoothQuant-O2)
 python scripts/run_opt_scaling.py --out results/opt_scaling.jsonl
 # Fig. 4: activation / weight outliers before and after smoothing
 python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --layer 20 --alpha 0.5
+# Fig. 10: alpha sweep (accuracy + X/W quantization error); also in scripts/run_a100_batch.sh (STEPS=23)
+python scripts/run_opt_scaling.py --sizes 6.7b --configs sq --alpha 0.3 --out results/alpha_sweep.jsonl   # repeat per alpha
+python scripts/viz_outliers.py --model facebook/opt-6.7b --scales opt-6.7b.pt --alpha 0.3 --outdir results/alpha_mse --no_plot
 # Efficiency: INT8 vs FP16 GEMM
 python scripts/bench_int8_gemm.py
 # Summary plots (runs on CPU)
@@ -55,9 +61,15 @@ python scripts/make_plots.py
 | Llama-2-7B | FP16 (bf16) | **5.473** | 5.474 | −0.001 |
 | | naive W8A8 | 5.582 | – | |
 | | SmoothQuant W8A8, α=0.85 | **5.513** | 5.515 | −0.002 |
+| | SmoothQuant W8A8, α=0.85, **our own calibration** | **5.512** | 5.515 | −0.003 |
 | Mistral-7B | FP16 (bf16) | **5.253** | 5.253 | 0.000 |
 | | naive W8A8 | 5.323 | – | |
 | | SmoothQuant W8A8, α=0.8 | **5.279** | 5.277 | +0.002 |
+
+The SmoothQuant rows use the authors' published activation scales, except "our own calibration".
+For that row we regenerated the Llama-2-7B scales ourselves with the paper's calibration setting
+(512 random Pile-validation samples × 512 tokens, `scripts/calib_scales.py`), so the whole pipeline, calibration included, is reproduced.
+The result matches the authors' scales to within 0.001 ([`ppl_own_calib.jsonl`](results/ppl_own_calib.jsonl)).
 
 ### 4.2 OPT scaling (paper Fig. 7): per-tensor W8A8, α=0.5
 LAMBADA last-token accuracy (first 1000 validation samples, the authors' demo evaluator) / WikiText-2 perplexity.
@@ -93,7 +105,32 @@ Smoothing moves the difficulty from X to W. The activation error drops by ~700×
 With α=0.5 both end up about equally hard (2.7e-5 vs 2.6e-5).
 3D views in the paper's style: [`outliers3d_*.png`](results/figures/).
 
-### 4.4 INT8 vs FP16 GEMM on the L4 (efficiency)
+### 4.4 Migration strength α (paper Fig. 10)
+OPT-6.7B, per-tensor W8A8, α from 0.3 to 0.9.
+Left: LAMBADA accuracy ([`alpha_sweep.jsonl`](results/alpha_sweep.jsonl)).
+Right: INT8 quantization error of X and W for layer 20 `k_proj` ([`alpha_mse/`](results/alpha_mse/)).
+
+![alpha sweep](results/figures/alpha_sweep.png)
+
+| α | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|---|---|
+| LAMBADA acc. | 79.8 | **80.6** | 79.6 | 79.9 | 79.3 | 79.5 | 71.1 |
+| WikiText-2 ppl | 11.09 | 10.93 | **10.88** | 10.92 | 10.93 | 10.92 | 11.27 |
+| MSE X (×1e-5) | 5.2 | 3.8 | 2.7 | 1.9 | 1.4 | 1.0 | 0.7 |
+| MSE W (×1e-5) | 1.3 | 1.9 | 2.6 | 3.7 | 5.2 | 7.2 | 10.0 |
+
+(FP16: 79.8 / 10.86, naive W8A8: 40.4 / 26.67.)
+
+- As α grows, the activation error falls monotonically and the weight error rises.
+  The two curves cross at α = 0.5, which is the value the paper uses for OPT.
+- The paper (OPT-175B, Fig. 10) reports a sweet spot of 0.4–0.6: below 0.4 activations are hard to quantize, above 0.6 weights are.
+  At 6.7B the sweet spot is wider. Accuracy stays at the FP16 level from 0.3 to 0.8, and the best perplexity is at α = 0.5.
+- At α = 0.9 too much difficulty has moved to the weights and accuracy drops by ~9 points. This is the right-hand edge of the sweet spot.
+- The left-hand edge (α too small) is much milder at 6.7B. At α = 0.3 only the perplexity rises (11.09 vs 10.88).
+  This is consistent with the smaller outliers at 6.7B: even α = 0.3 already reduces the activation error ~370× (1.9e-2 → 5.2e-5).
+- Every α beats naive W8A8 by a wide margin.
+
+### 4.5 INT8 vs FP16 GEMM on the L4 (efficiency)
 `torch._int_mm` (cuBLAS INT8 tensor cores) vs FP16 `matmul`, on the shapes of real linear layers ([`gemm_bench.jsonl`](results/gemm_bench.jsonl)):
 
 ![GEMM speedup](results/figures/gemm_speedup.png)
@@ -109,10 +146,10 @@ With α=0.5 both end up about equally hard (2.7e-5 vs 2.6e-5).
 
 ## 5. Differences from the paper and their explanation
 - **Fake vs. real quantization.** As in the authors' public accuracy scripts, INT8 is *simulated* (quantize → dequantize in FP16).
-  So accuracy is faithful, but it gives no speedup. Speed is measured separately with real INT8 GEMMs (4.4).
+  So accuracy is faithful, but it gives no speedup. Speed is measured separately with real INT8 GEMMs (4.5).
 - **No end-to-end latency number.** The authors' real-INT8 path (`torch-int`, CUDA 11.3 / PyTorch 1.12) does not build on today's Colab, and FasterTransformer is deprecated.
-  We therefore measure the GEMM level only (4.4). The kernel-level ~2× and the unfused overhead explain why the paper needs fused kernels to reach ~1.5× end to end.
-- **OPT-6.7B instead of OPT-13B/175B.** 13B in FP16 (26 GB) does not fit in the L4's 24 GB. 6.7B is the smallest size where the outlier collapse appears, so the qualitative result is reproduced.
+  We therefore measure the GEMM level only (4.5). The kernel-level ~2× and the unfused overhead explain why the paper needs fused kernels to reach ~1.5× end to end.
+- **OPT-6.7B instead of OPT-13B/175B.** 13B in FP16 (26 GB) does not fit in the L4's 24 GB. A run of OPT-13B/30B on a Colab A100 was prepared (`scripts/run_a100_batch.sh`, steps 1 and 6), but the A100 runtime was lost before it finished. 6.7B is the smallest size where the outlier collapse appears, so the qualitative result is reproduced.
 - **Two "naive W8A8" settings in the authors' code.** `ppl_eval.py` uses per-channel weights and per-token activations, a mild setting.
   The OPT demo uses per-tensor for both (paper Table 2 "W8A8"). Only the per-tensor setting shows the collapse reported in the paper.
 - **SmoothQuant-O3 (static per-tensor) is not in the public fake-quant code.** Only O1/O2-style dynamic quantization is reproduced.
@@ -131,8 +168,8 @@ notebooks/ Colab setup notebook
 
 ## 7. Use of AI tools
 In line with the course rules, this project was done with the help of an AI coding assistant (Claude Code, Anthropic).
-- **AI-generated code:** `scripts/run_ppl.py` and `scripts/run_opt_scaling.py` (wrappers around the authors' evaluators and quantizers),
-  `scripts/viz_outliers.py`, `scripts/bench_int8_gemm.py`, `scripts/make_plots.py`, `scripts/colab_setup.sh`, and the compatibility fixes in `docs/compat_notes.md`.
+- **AI-generated code:** `scripts/run_ppl.py`, `scripts/run_opt_scaling.py` and `scripts/calib_scales.py` (wrappers around the authors' evaluators, quantizers and calibration),
+  `scripts/run_a100_batch.sh`, `scripts/viz_outliers.py`, `scripts/bench_int8_gemm.py`, `scripts/make_plots.py`, `scripts/colab_setup.sh`, and the compatibility fixes in `docs/compat_notes.md`.
 - **The AI assistant also** helped set up the Colab environment, launched experiment runs on the Colab runtime, and drafted this README.
 - **Authors' code (unchanged):** smoothing (`smooth.py`), fake quantization (`fake_quant.py`), calibration (`calibration.py`), evaluator logic.
 - **My work:** choosing the paper and the experiments, checking the generated code against the paper and the authors' code,
